@@ -1,0 +1,168 @@
+run:
+  # Only units this recent are paired (cannot exceed ingest.max_age_days below).
+  window_days: 7
+  embed_model: "Qwen/Qwen3-Embedding-0.6B"
+  llm_model: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  cache_dir: "./cache"
+  data_dir: "./data"
+  db_path: "./data/linker.sqlite3"
+  report_dir: "./report"
+  seed: 13
+  max_unit_chars: 6000
+  llm:
+    provider: deepinfra
+    base_url: https://api.deepinfra.com/v1/openai
+    api_key_env: LINKER_LLM_API_KEY
+    max_concurrency: 8
+    max_retries: 3
+  embedding:
+    dimension: 512
+    batch_size: 32
+    max_concurrency: 4
+
+ingest:
+  per_host_requests_per_second: 1.0
+  # Only entries published this recently are stored, so old archive entries never reach
+  # segment/key/adjudicate. Tune to the window you want to analyse.
+  max_age_days: 7
+
+thresholds:
+  rare_idf: 3.0
+  hard_rule_max_days: 2
+  # Band from the score histogram: 99% of pairs sit below 0.23, real same-event pairs above 0.5.
+  # band_hi > 1.0 sends every pair that could be a link to adjudication (see build_edges).
+  band_lo: 0.30
+  band_hi: 1.01
+  must_link_min: 0.8
+  member_min: 0.55
+  attach: false
+  attach_min: 0.70
+  min_cos_full: 0.65
+  weights:
+    w_full: 0.5
+    w_key: 1.0
+    w_bm25: 0.8
+    w_ent: 0.6
+
+# separator_regex is matched against the segmentation text (textutil.segment_text), in which
+# `<h2>` lines start with "##", bold lead-ins start with "**", and the separator must be a
+# marker of its own (never a prefix of prose). See README "How separators are matched".
+feeds:
+  # ---- AI newsletters ----------------------------------------------------------------
+  - name: Ahead of AI
+    # Monthly deep-dives on one topic (LLM architectures, evaluation); no roundup issues.
+    url: https://magazine.sebastianraschka.com/feed
+    fetch_fulltext: false
+    skip_title_regex: null
+    separator_regex: null
+  - name: Epoch AI
+    url: https://epochai.substack.com/feed
+    fetch_fulltext: false
+    # "The Epoch Brief" is a multi-story digest with no per-story heading: bullet summaries,
+    # then several unlabelled pieces. It cannot be split reliably, so the digest is skipped;
+    # Epoch's regular data insights are one story each and go on unchanged.
+    skip_title_regex: '(?i)^the epoch brief\b'
+    # "<h2>" headings are the section boundaries of a data insight.
+    separator_regex: '^#{1,2} '
+  - name: Hugging Face - Blog
+    # Single-topic release/announcement posts. The feed is the whole archive (900+ entries,
+    # oldest 2021) with no body at all: keep the newest slice and fetch its pages.
+    url: https://huggingface.co/blog/feed.xml
+    max_entries: 10
+    fetch_fulltext: true
+    skip_title_regex: null
+    separator_regex: null
+  - name: Import AI
+    url: https://importai.substack.com/feed
+    fetch_fulltext: false
+    skip_title_regex: null
+    # No blockquote marker exists in this feed: the planned `^\s*"?\s*>` never matched. Items are
+    # separated by a line of "***" (87 in 20 issues; a bare "*****" shows up 3 times). Matching
+    # three stars or more is safe: a line of only stars has no bold text to strip.
+    separator_regex: '^\*{3,}$'
+  - name: Interconnects AI
+    # Essays and podcasts, one topic each. "Latest open artifacts" is a link list of releases,
+    # not roundup articles; it is left as one unit.
+    url: https://www.interconnects.ai/feed
+    fetch_fulltext: false
+    skip_title_regex: null
+    separator_regex: null
+  - name: Latent Space
+    url: https://latent.space/feeds/articles.xml
+    fetch_fulltext: false
+    # "[AINews]" briefings sweep dozens of subreddits/Twitter threads per issue: the per-topic
+    # structure is inconsistent, so they are skipped. Essays, deep dives and podcast show notes
+    # keep their "<h2>" sections ("Show notes", "Timestamps", …).
+    skip_title_regex: null
+    separator_regex: null
+  - name: The Batch (DeepLearning.ai)
+    # Kill the Newsletter publishes each issue as ONE Atom entry holding the whole email, so the
+    # feed is split into one entry per story at ingest (newsletter.py). A separator cannot do it:
+    # the email's "News" heading, sponsor blocks and job ads look like section marks.
+    url: https://kill-the-newsletter.com/feeds/jc8116b7aauska20.xml
+    newsletter: true
+    fetch_fulltext: false
+    skip_title_regex: null
+    separator_regex: null
+
+  # ---- general tech news -------------------------------------------------------------
+  - name: Ars Technica
+    url: https://feeds.arstechnica.com/arstechnica/index
+    fetch_fulltext: true
+    # The RSS carries one-paragraph excerpts; the article is fetched from the page, and the
+    # weekly roundups have inconsistent item structure (bold lead-in for some, a bare heading
+    # line for others). Both roundup titles are skipped rather than mis-split.
+    skip_title_regex: '^(?:Rocket Report|Research roundup)\b'
+    separator_regex: null
+  - name: MIT Technology Review
+    url: https://www.technologyreview.com/feed
+    fetch_fulltext: false
+    # "The Download" is a digest of 17-19 one-line items (~44 words each: "The must-reads",
+    # numbered briefs, bylines). They are pointers, not stories, so the digest is dropped; its
+    # title prefix is unambiguous and catches every issue.
+    skip_title_regex: '^The Download:'
+    # No separator: every remaining MIT article is a proper story (565-2,361 words) and must stay
+    # one unit. The only split the old separator produced here was a "Download the report"
+    # sponsored-content footer being cut off "Rethinking governance for AI at scale".
+    separator_regex: null
+  - name: News - AlternativeTo.net
+    url: https://feed.alternativeto.net/news/all
+    fetch_fulltext: false
+    skip_title_regex: null
+    separator_regex: null
+  - name: Slashdot
+    url: https://rss.slashdot.org/Slashdot/slashdot
+    fetch_fulltext: false
+    skip_title_regex: null
+    separator_regex: null
+  - name: TechCrunch
+    url: https://techcrunch.com/feed/
+    fetch_fulltext: true
+    skip_title_regex: null
+    # The feed is a one-sentence teaser; the article is fetched from the page. No roundup
+    # series runs in the current feed.
+    separator_regex: null
+
+  # ---- Linux & open source -----------------------------------------------------------
+  - name: It's FOSS
+    url: https://itsfoss.com/rss/
+    fetch_fulltext: true
+    skip_title_regex: 'Weekly #'
+    # Article teasers are 1-2 words; the full text comes from the page when it can be fetched.
+    # FOSS Weekly has no H1 section boundaries and its "🧮 …" section labels are part of their
+    # paragraphs, so there is no separator that splits it reliably: one unit per article, and
+    # a teaser that could not be fetched is left for the event-key roundup check.
+    separator_regex: null
+
+  # ---- privacy & security ------------------------------------------------------------
+  - name: CyberInsider
+    url: https://cyberinsider.com/feed/
+    fetch_fulltext: true
+    skip_title_regex: null
+    separator_regex: null
+  - name: Have I Been Pwned latest breaches
+    url: https://haveibeenpwned.com/feed/breaches/
+    fetch_fulltext: false
+    # A breach notice is ~60-110 words by design ("DoorDash, 273M accounts, index updated");
+    # the global 200-word floor would drop every article from this feed.
+    min_article_words: 40

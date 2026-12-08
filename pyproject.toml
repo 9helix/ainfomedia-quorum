@@ -1,0 +1,49 @@
+[project]
+name = "linker"
+version = "0.1.0"
+description = "Event-level linking of RSS news articles"
+readme = "README.md"
+authors = [
+    { name = "9helix", email = "grzinicdino@gmail.com" }
+]
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "faiss-cpu>=1.16.1",
+    "feedparser>=6.0.14",
+    "httpx>=0.29.0",
+    "numpy>=2.4.6",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "rank-bm25>=0.2.2",
+    "rich>=15.0.0",
+    "scikit-learn>=1.9.1",
+    "sentence-transformers>=6.3.0",
+    "tenacity>=9.2.1",
+    "trafilatura>=2.4.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+link = "linker.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/linker/cli.py" = ["B008"]
