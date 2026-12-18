@@ -60,6 +60,11 @@ Three feed shapes need help at this point:
 - **Roundups** publish many stories in one article. These are either dropped whole
   (`skip_title_regex`) or split at a reliable marker (`separator_regex`), depending on whether the
   feed's structure can be trusted.
+- **Questions, not articles** — Hacker News `Ask HN:` items. The linked page is the discussion
+  thread, and the comments *are* the story, so the top comments are appended to the question
+  (`comments.include_title_regex`). A `Tell HN:` item is a post the author wrote in full, with the
+  comments as discussion around it, so no thread is fetched. Every other Hacker News item links to
+  a real article, which is fetched normally; its thread is ignored.
 
 ### 2. Segment — one article, one story
 
@@ -92,7 +97,7 @@ likely partners within `window_days` by four independent routes:
 - **key** — nearest neighbours by embedding of the event key,
 - **bm25** — shared rare words,
 - **outbound** — both link to the same URL (ignoring URLs that many units link to, which are
-  boilerplate rather than evidence).
+  boilerplate rather than evidence; relative hrefs are dropped, as they are site navigation).
 
 The union of those routes becomes the candidate set. `k` is a per-unit budget, never a cap on how
 large a cluster may become.
@@ -105,11 +110,16 @@ whether the units name conflicting product versions; how far apart they were pub
 they share a link; and whether they come from the same source. These rows are also written to
 `data/features.parquet` — the hook for a learned classifier later.
 
+The two version columns are recorded but not used: neither the score nor the rules reads them.
+Across 3,780 candidate pairs a version conflict co-occurred with a high entity overlap exactly
+zero times, so a "conflicting versions" rule would never have fired. They stay in the parquet so a
+classifier can test them later; they do not decide anything today.
+
 ### 6. Score — decide, or ask
 
-Three **hard rules** can settle a pair without the LLM: the same rare entity, a shared outbound
-link, or a version conflict. Each requires real content similarity too, so a shared boilerplate
-link cannot chain unrelated stories together.
+Two **hard rules** can settle a pair without the LLM: the same rare entity, or a shared outbound
+link. Each requires real content similarity too, so a shared boilerplate link cannot chain
+unrelated stories together.
 
 Everything else gets a soft score `s` — a weighted maximum of the normalised signals — and falls
 into one of three fates:
@@ -198,8 +208,9 @@ rather than trusted.
 ```
 src/linker/
   pipeline.py     stage order and orchestration (start here)
-  ingest.py       feeds, robots, page fetching, newsletter splitting
-  newsletter.py   one email entry -> one entry per story
+  ingest.py       feeds, robots, page fetching
+  email_split.py  one email entry -> one entry per story (The Batch; site-specific)
+  threads.py      discussion threads appended to a body (Hacker News; site-specific)
   segment.py      article -> units; boundary.py decides what a separator really splits
   keys.py         unit -> event key (LLM)
   candidates.py   which pairs to consider

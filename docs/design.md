@@ -58,7 +58,7 @@ A separator is also only a boundary when it is a *marker*, never a prefix of pro
 a whole-line bold label, a trailing byline) and `¶` / `§` prefixes for the special cases.
 
 **Testing this against real text mattered more than designing it.** The Batch's feed ships an
-entire email as one Atom entry, so it is split at ingest (`newsletter.py`) rather than by a
+entire email as one Atom entry, so it is split at ingest (`email_split.py`) rather than by a
 separator: its "News" heading, sponsor blocks and job ads all look like section marks. The rule is
 the newsletter's own — a story is the block whose headline is followed by the labelled sections and
 *ends* with the authors' "We're thinking:" paragraph.
