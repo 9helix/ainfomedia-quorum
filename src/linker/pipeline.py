@@ -24,7 +24,7 @@ from .config import Config
 from .cost import resolve_pricing
 from .costreport import summarize_cost, write_costs
 from .embed import Embedder, lane_inputs
-from .ingest import backfill_seg_text, ensure_fulltext, forget_pages, run_ingest
+from .ingest import backfill_seg_text, ensure_fulltext, ensure_threads, forget_pages, run_ingest
 from .keys import run_event_keys
 from .llm import CallLog, ChatClient
 from .qa import run_qa
@@ -246,8 +246,6 @@ def build_edges(
         if row.rule in ("shared_outbound_url", "rare_entity"):
             must_links.append(Edge(pair[0], pair[1], float(row.s), f"hard_rule:{row.rule}"))
             matched.update(pair)
-        elif row.rule == "version_conflict":
-            cannot.add(pair)
         elif row.adj_label == "same_event" and (row.adj_confidence or 0) >= th.must_link_min:
             # Above band_hi a pair is linked only after the model agrees: high similarity alone
             # links different stories on one topic (same body vocabulary, different event).
@@ -392,11 +390,14 @@ def run(
             if refetch_pages:
                 summary["forget_pages"] = forget_pages(config, store, store.articles())
             # Must run before run_segment: it rewrites body_text, and units are cut from that.
+            # Threads first: an item's page is its thread page, so there is no article to fetch.
+            threads = ensure_threads(config, store, store.articles())
             fulltext = ensure_fulltext(config, store, store.articles())
             record(
                 "segment",
                 t0,
                 **run_segment(config, store),
+                threads=threads,
                 fulltext=fulltext,
                 **backfilled,
             )

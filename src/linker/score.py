@@ -169,13 +169,10 @@ def apply_rules_and_score(df: pd.DataFrame, config: Config) -> pd.DataFrame:
     rule2 = (
         (df["entity_rarity_max"] >= th.rare_idf)
         & (df["date_delta_days"] <= th.hard_rule_max_days)
-        & (df["version_conflict"] == 0)
         & (df["cos_full"] >= th.min_cos_full)
     )
-    rule3 = (df["version_conflict"] == 1) & (df["entity_jaccard"] >= 0.5)
     df.loc[rule1, "rule"] = "shared_outbound_url"
     df.loc[rule2 & df["rule"].isna(), "rule"] = "rare_entity"
-    df.loc[rule3 & df["rule"].isna(), "rule"] = "version_conflict"
     return df
 
 

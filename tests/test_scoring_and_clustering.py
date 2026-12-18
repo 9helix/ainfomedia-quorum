@@ -104,8 +104,9 @@ def test_features_and_rules_and_score():
     # Same rare entities, 1h apart, no version conflict -> hard rule.
     assert pair01["rule"] == "rare_entity"
     pair23 = df[(df.unit_id_i == "u3") & (df.unit_id_j == "u4")].iloc[0]
+    # Versions are recorded as features but never decide a pair on their own.
     assert pair23["version_conflict"] == 1
-    assert pair23["rule"] == "version_conflict"
+    assert pd.isna(pair23["rule"])
     assert df["s"].between(0, 1.01).all()
     assert (df["s"] >= df["s_mean"]).all()  # max is never below the mean
 
@@ -151,7 +152,6 @@ def test_event_key_term_cannot_set_a_score_without_body_similarity():
             "bm25": [0.05, 0.05],
             "entity_jaccard": [0.3, 0.3],
             "entity_rarity_max": [0.0, 0.0],
-            "version_conflict": [0, 0],
             "shared_outbound_url": [0, 0],
             "same_source": [0, 0],
             "date_delta_days": [1, 1],
@@ -208,13 +208,26 @@ def test_cluster_gets_pair_scores_in_any_frame_order():
     from linker.pipeline import assemble_clusters
 
     units = {
-        uid: {"unit_id": uid, "article_id": uid, "source_name": "S", "title": uid,
-              "published_at": f"2026-12-0{n}T00:00:00+00:00", "url_raw": ""}
+        uid: {
+            "unit_id": uid,
+            "article_id": uid,
+            "source_name": "S",
+            "title": uid,
+            "published_at": f"2026-12-0{n}T00:00:00+00:00",
+            "url_raw": "",
+        }
         for n, uid in enumerate(("aaa", "zzz"), start=1)
     }
     df = pd.DataFrame(
-        [{"unit_id_i": "zzz", "unit_id_j": "aaa", "s": 0.9, "adj_label": None,
-          "adj_confidence": None}]  # stored in reverse id order
+        [
+            {
+                "unit_id_i": "zzz",
+                "unit_id_j": "aaa",
+                "s": 0.9,
+                "adj_label": None,
+                "adj_confidence": None,
+            }
+        ]  # stored in reverse id order
     )
     clusters = assemble_clusters({"aaa": "aaa", "zzz": "aaa"}, units, df)
     assert clusters[0]["pair_scores"] == [0.9]
