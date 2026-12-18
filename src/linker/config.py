@@ -109,6 +109,37 @@ class IngestSettings(BaseModel):
     feed_read_cache_s: int = 900
 
 
+class FeedComments(BaseModel):
+    """Where an item's discussion thread lives and which items are worth fetching it for."""
+
+    include_title_regex: str = Field(
+        description="Only items whose title matches this regex get their thread fetched. "
+        "Hacker News: '^Ask HN:' — the thread is the substance of the item; for a linked "
+        "article the comments are people reacting to a page we already have.",
+    )
+    item_id_regex: str = Field(
+        pattern=r"^\S+$",
+        description="Regex on the item URL with exactly one capture group holding the thread "
+        "id, e.g. 'news\\.ycombinator\\.com/item\\?id=(\\d+)'.",
+    )
+    api_url: str = Field(
+        description="Item API endpoint; {id} is replaced by the captured thread id.",
+    )
+    max_comments: int = Field(default=20, ge=1, le=500)
+    max_depth: int = Field(default=4, ge=1, le=20)
+    min_chars: int = Field(
+        default=240,
+        ge=0,
+        description="Stop collecting once the collected comments reach this many characters.",
+    )
+
+    @field_validator("include_title_regex", "item_id_regex", "api_url")
+    @classmethod
+    def _valid_regex(cls, v: str) -> str:
+        re.compile(v)
+        return v
+
+
 class Feed(BaseModel):
     name: str
     url: str | None = None
@@ -134,12 +165,18 @@ class Feed(BaseModel):
     newsletter: bool = Field(
         default=False,
         description="The feed publishes a whole email per entry (Kill the Newsletter). Each entry "
-        "is split into one entry per story (newsletter.split_newsletter) before ingest, so no "
+        "is split into one entry per story (email_split.split_newsletter) before ingest, so no "
         "separator regex is involved.",
     )
     skip_title_regex: str | None = None
     link_filter_regex: str | None = None
     separator_regex: str | None = None
+    comments: FeedComments | None = Field(
+        default=None,
+        description="Fetch the item's discussion thread (Hacker News) for items whose title "
+        "matches, and append the top comments to the body. None = the feed has no thread to "
+        "fetch (an ordinary article feed).",
+    )
 
     @field_validator("link_filter_regex")
     @classmethod

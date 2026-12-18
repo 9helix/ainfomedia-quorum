@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS articles (
     duplicate_of TEXT,
     provisional INTEGER NOT NULL DEFAULT 0,
     first_seen_at TEXT NOT NULL,
-    text_source TEXT NOT NULL DEFAULT 'feed'
+    text_source TEXT NOT NULL DEFAULT 'feed',
+    thread_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS articles_guid ON articles(source_name, guid);
 CREATE INDEX IF NOT EXISTS articles_canonical ON articles(url_canonical);
@@ -133,6 +134,9 @@ class Store:
                 " FROM event_keys_old ORDER BY created_at;"
                 "DROP TABLE event_keys_old;"
             )
+        if "thread_id" not in columns:
+            # Rows written before threads existed have had no discussion thread appended.
+            self.conn.execute("ALTER TABLE articles ADD COLUMN thread_id TEXT")
         if "text_source" not in columns:
             # Rows written before the column existed: body_html was set by a page extraction.
             self.conn.execute(
@@ -161,6 +165,14 @@ class Store:
             conn.execute(
                 "UPDATE articles SET provisional = ? WHERE article_id = ?",
                 (int(provisional), article_id),
+            )
+
+    def set_article_thread(self, article_id: str, thread_id: str) -> None:
+        """Record that this article's discussion thread has been appended to its body."""
+        with self.tx() as conn:
+            conn.execute(
+                "UPDATE articles SET thread_id = ?, text_source = 'thread' WHERE article_id = ?",
+                (thread_id, article_id),
             )
 
     def articles_missing_seg_text(self) -> list[sqlite3.Row]:
