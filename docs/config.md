@@ -122,12 +122,83 @@ same-event pairs begin.
 | `url` | — | Feed URL. A feed without one is kept in config but skipped (`feed_url_missing`). This is how The Batch was disabled before it had a URL. |
 | `max_entries` | all | Keep only the newest N entries of the feed (for archive feeds such as Hugging Face). Counted after the age window, newest first. |
 | `min_article_words` | inherits `ingest.min_article_words` | Per-feed override of the word floor. Use for feeds whose items are legitimately short (a breach notice is ~60-110 words); `None` = the global value. |
-| `newsletter` | `false` | The feed publishes a whole email per entry. Each entry is split into one entry per story at ingest (`newsletter.py`) — see below. |
+| `newsletter` | `false` | The feed publishes a whole email per entry. Each entry is split into one entry per story at ingest (`email_split.py`) — see below. |
 | `fetch_fulltext` | `true` | Fetch the article page to get real text. Only used when the feed body is shorter than `fetch_fulltext_max_words`. |
 | `fetch_fulltext_max_words` | `0` | Fetch the page when the feed body is shorter than this. `0` means the default teaser threshold (150 words). |
 | `skip_title_regex` | — | If the **RSS entry title** matches (case-sensitive), the entry is dropped and its page is never fetched. Use when an article's structure cannot be split reliably, or when it is a digest of one-line pointers rather than stories (MIT's `^The Download:`). |
 | `link_filter_regex` | — | If set, only entries whose URL matches (case-insensitive) are kept — for category feeds. |
 | `separator_regex` | — | Splits one article into several story units. Matched against the **segmentation text** (a heading line becomes `## Heading`, bold becomes `**text**`), never raw HTML — see README, "How separators are matched". Prefix `§` makes the pattern a literal marker; prefix `¶` makes the matched line *close* the previous story (a byline). |
+| `comments` | — | Fetches the item's discussion thread and appends it to the body — only for items whose title matches `include_title_regex`. Configured for Hacker News with `^Ask HN:` (see below). |
+
+### Which feed sets which key
+
+Most sources are pure configuration: a key set in `feeds.yaml` and read at one point in shared code.
+Only three sources need Python, and each of those lives in its own module rather than in the shared
+stages. This table is generated from `feeds.yaml` by `tests/test_config_docs.py`, which fails when the
+two disagree — so a new per-feed key has to be documented here in the same change.
+
+| feed | keys set (beyond `name`/`url`) | why |
+|---|---|---|
+| Ahead of AI | `fetch_fulltext: false` | Monthly Substack essays, whole text in the feed. |
+| Epoch AI | `fetch_fulltext: false`, `skip_title_regex` (`^the epoch brief`), `separator_regex` (`^#{1,2} `) | The Brief is an unsplittable digest; ordinary posts split on `<h2>` headings. |
+| Hugging Face - Blog | `max_entries: 10` | The feed carries its whole archive (~900 posts). |
+| Import AI | `fetch_fulltext: false`, `separator_regex` (`^\*{3,}$`) | Issues separate stories with a `***` rule. |
+| Interconnects AI | `fetch_fulltext: false` | Whole text in the feed; no roundup series. |
+| Latent Space | `fetch_fulltext: false` | Whole text in the feed; `[AINews]` digests are skipped by title in the older config path. |
+| The Batch | `fetch_fulltext: false`, `newsletter: true` | One email per entry, split by `email_split.py` (site-specific code). |
+| Ars Technica | `skip_title_regex` (`^(?:Rocket Report|Research roundup)`) | Roundups with inconsistent item structure: skipped, not mis-split. |
+| MIT Technology Review | `fetch_fulltext: false`, `skip_title_regex` (`^The Download:`) | The Download is a digest of 44-word pointers, not stories. |
+| News - AlternativeTo.net | `fetch_fulltext: false` | Feed carries the article; robots.txt is allowed at the apex. |
+| Slashdot | `fetch_fulltext: false` | Feed carries the story text. |
+| TechCrunch | — | Defaults work: teaser in the feed, article fetched from the page. |
+| Hacker News | `comments`, `min_article_words: 60` | `Ask HN` threads are fetched by `threads.py` (site-specific code); self-posts are legitimately short. |
+| It's FOSS | `skip_title_regex` (`Weekly #`) | Weekly digests are not split; see the note in `feeds.yaml`. |
+| CyberInsider | — | Defaults work. |
+| Have I Been Pwned latest breaches | `fetch_fulltext: false`, `min_article_words: 40` | Breach notices are ~60-110 words by design. |
+
+Site-specific code, in one place each:
+
+| module | for | what is specific to the site |
+|---|---|---|
+| `threads.py` | Hacker News | `kids`, `time`, `score`, `[dead]`, and the hnrss statistics footer in the feed markup. |
+| `email_split.py` | The Batch | HubSpot rich-text modules and the "We're thinking:" closing paragraph. |
+
+Everything else is site-agnostic. If a second site needs a discussion thread or a newsletter split,
+that is the moment to generalise these two modules — not before.
+
+### `comments` — discussion threads
+
+An `Ask HN:` item is a question, and its answers are in the thread: the comments are the article.
+For any other item the comments are people reacting to a page ingest already fetches, so they are
+not fetched at all (`include_title_regex: '^Ask HN:'`).
+
+A `Tell HN:` item is a self-post as well, but its comments are discussion around what the author
+wrote rather than an answer, so it matches neither rule and gets no thread. Its item page extracts
+to the same text (measured at 0.97–0.999 character similarity), so no separate rule is needed to
+keep the fulltext stage away from it.
+
+| key | default | what it does |
+|---|---|---|
+| `include_title_regex` | required | Only items whose title matches get their thread fetched. |
+| `item_id_regex` | required | Regex on the item URL with one capture group for the thread id: `news\.ycombinator\.com/item\?id=(\d+)`. |
+| `api_url` | required | Item endpoint; `{id}` is replaced: `https://hacker-news.firebaseio.com/v0/item/{id}.json`. |
+| `max_comments` | `20` | At most this many comments are appended. |
+| `max_depth` | `4` | Replies deeper than this are not followed. |
+| `min_chars` | `240` | Stop collecting once the appended comments reach this many characters. |
+
+Every fetched item is cached in the store (`hn_item:<id>`), so a re-run makes no requests. Requests
+are bounded: at most `max_comments × 2` replies are loaded per parent, so a 300-reply question does
+not cost 300 requests at one per second. Removed comments arrive as the literal text `[dead]`
+(without a `dead` flag) and are skipped, so they take no `Comment N` number. The appended thread is
+plain text (`Comment 1.1 (author, 3 points): …` with two spaces of indent per level), so a
+`<p>` inside a comment cannot be read as a paragraph break. `articles.thread_id` records
+which thread was appended, so running the stage again does not duplicate it, and the article's
+`text_source` becomes `thread`.
+
+hnrss ends every entry with its own statistics (`Comments URL: …`, `Points: …`, `# Comments: …`).
+Those are removed at ingest: they are not part of the post, and on a self-post they were the only
+links in the body. `Article URL:` is kept, because on a link post it is the only feed text, and
+the fulltext stage replaces it with the page.
 
 ### `newsletter: true`
 

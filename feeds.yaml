@@ -2,7 +2,7 @@ run:
   # Only units this recent are paired (cannot exceed ingest.max_age_days below).
   window_days: 7
   embed_model: "Qwen/Qwen3-Embedding-0.6B"
-  llm_model: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  llm_model: "deepseek-ai/DeepSeek-V4.1-Flash-1214"
   cache_dir: "./cache"
   data_dir: "./data"
   db_path: "./data/linker.sqlite3"
@@ -97,7 +97,7 @@ feeds:
     separator_regex: null
   - name: The Batch (DeepLearning.ai)
     # Kill the Newsletter publishes each issue as ONE Atom entry holding the whole email, so the
-    # feed is split into one entry per story at ingest (newsletter.py). A separator cannot do it:
+    # feed is split into one entry per story at ingest (email_split.py). A separator cannot do it:
     # the email's "News" heading, sponsor blocks and job ads look like section marks.
     url: https://kill-the-newsletter.com/feeds/jc8116b7aauska20.xml
     newsletter: true
@@ -142,6 +142,26 @@ feeds:
     # The feed is a one-sentence teaser; the article is fetched from the page. No roundup
     # series runs in the current feed.
     separator_regex: null
+  - name: Hacker News
+    url: https://hnrss.org/best
+    fetch_fulltext: true
+    skip_title_regex: null
+    separator_regex: null
+    # A self-post is as short as its writer made it ("Tell HN:" runs 60-140 words). The 200-word
+    # floor is for article feeds; here it dropped genuine posts and kept only the long ones.
+    min_article_words: 60
+    # "Ask HN:" items are a question whose answers live in the thread, so the thread is the
+    # article and its top comments are appended to the body. "Tell HN:" items are a post whose
+    # comments are discussion around it, so no thread is fetched; their item page extracts to
+    # the same text, so nothing else has to special-case them. Every other item links to a page
+    # that is fetched normally; the comments there are reactions to that page, not the item.
+    comments:
+      include_title_regex: '^Ask HN:'
+      item_id_regex: 'news\.ycombinator\.com/item\?id=(\d+)'
+      api_url: 'https://hacker-news.firebaseio.com/v0/item/{id}.json'
+      max_comments: 20
+      max_depth: 4
+      min_chars: 240
 
   # ---- Linux & open source -----------------------------------------------------------
   - name: It's FOSS

@@ -151,7 +151,7 @@ def test_entries_older_than_max_age_days_are_not_stored(tmp_path, monkeypatch):
 
 
 def test_newsletter_splits_stories_and_drops_promos():
-    from linker.newsletter import split_newsletter
+    from linker.email_split import split_newsletter
 
     story = (
         '<div class="hs_cos_wrapper_type_rich_text"><h1>Story&#160;One</h1>'
