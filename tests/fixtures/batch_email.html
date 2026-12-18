@@ -1,0 +1,71 @@
+<!--
+A trimmed copy of a real The Batch email (Kill the Newsletter, 2026-12-18 issue, "OpenAI Bounces
+Back..."). The real email is 82 KB of HubSpot table layout; this keeps the structure that
+email_split.py depends on and drops the rest:
+
+  * rich-text modules nested several <div>s deep, so the parser's depth tracking is exercised;
+  * a story module whose <h1> is the headline and whose last paragraph is the authors'
+    "We're thinking" comment;
+  * a promo module with an <h1> that is NOT a story ("Learn More About Data Points");
+  * a "News" label module with an <h1> but no story content;
+  * one story whose heading section (What's new/Why it matters) runs into a long body, so the
+    600-character window at the end of the module is genuinely tested.
+
+Three traps are deliberate, each of which a previous version of the splitter failed:
+
+  1. The apostrophe in "We’re thinking" is TYPOGRAPHIC (U+2019), as in the real emails. A rule
+     matching "we're" with a straight quote drops every real story.
+  2. The promo module mentions "We're thinking" early in its text but does not END with it, so a
+     rule that searches the whole module accepts the promo.
+  3. A story heading reuses a section label ("Data Points") that also appears as a non-story
+     heading, so the exclusion list must match the whole heading, not a substring.
+-->
+
+<div class="hse-body-background">
+    <table class="hse-body-wrapper-table"><tr><td>
+        <div class="hse-column-container">
+            <div class="hse-column">
+                <div id="module_1" class="hse-column hse-size-12">
+                    <div class="hs_cos_wrapper hs_cos_wrapper_widget hs_cos_wrapper_type_rich_text">
+                        <h2 style="font-size: 20px;">News</h2>
+                    </div>
+                </div>
+
+                <div id="module_2" class="hse-column hse-size-12">
+                    <div class="hs_cos_wrapper hs_cos_wrapper_widget hs_cos_wrapper_type_rich_text">
+                        <h1 style="font-size: 32px; font-weight: bold;">Astra Costs Less, Codes Better</h1>
+                        <p><strong>What’s new:</strong> The Astra line now bills at half the previous rate and clears a harder coding benchmark.</p>
+                        <p>The team reports a 30% drop in cost per task on its internal suite, with no regression on the public ones. Independent testers have not yet reproduced the figure.</p>
+                        <p><strong>Why it matters:</strong> Price per unit of work, not price per token, is what decides which model a team deploys.</p>
+                        <p><em>We’re thinking:</em> A cheaper model that is good enough is a bigger change than a better model that is more expensive.</p>
+                    </div>
+                </div>
+
+                <div id="module_3" class="hse-column hse-size-12">
+                    <div class="hs_cos_wrapper hs_cos_wrapper_widget hs_cos_wrapper_type_rich_text">
+                        <h1 style="font-size: 32px; font-weight: bold;">Data Points: The Cost Curve Bends</h1>
+                        <p><strong>What’s new:</strong> A chart of inference cost per million tokens, indexed to January 2025 = 100, across six open-weight model releases.</p>
+                        <p><strong>Why it matters:</strong> The steepest fall happens after a model is re-released rather than at first release, which argues against treating "new version" and "cheaper version" as the same event.</p>
+                        <p><em>We’re thinking:</em> the curve is driven by serving work, not by training.</p>
+                    </div>
+                </div>
+
+                <div id="module_4" class="hse-column hse-size-12">
+                    <div class="hs_cos_wrapper hs_cos_wrapper_widget hs_cos_wrapper_type_rich_text">
+                        <h1 style="font-size: 24px;">Learn More About AI With Data Points!</h1>
+                        <p>Our weekly Data Points newsletter breaks down one chart at a time. We’re thinking about what readers want next, so tell us in the survey.</p>
+                        <p><a href="https://info.deeplearning.ai/e3t/Ctc/example">Sign up</a></p>
+                    </div>
+                </div>
+
+                <div id="module_5" class="hse-column hse-size-12">
+                    <div class="hs_cos_wrapper hs_cos_wrapper_widget hs_cos_wrapper_type_rich_text">
+                        <h1 style="font-size: 32px; font-weight: bold;">Work With Andrew Ng</h1>
+                        <p>Explore our open positions.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <hr />
+    </td></tr></table>
+</div>

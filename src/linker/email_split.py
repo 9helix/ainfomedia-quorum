@@ -1,4 +1,9 @@
-"""Split a newsletter email entry into per-story feed entries.
+"""Split an email-style feed entry into per-story feed entries.
+
+Implemented for one sender: a DeepLearning.AI newsletter delivered through Kill the Newsletter.
+The rule below depends on the email builder that produces it (HubSpot's
+``hs_cos_wrapper_type_rich_text`` modules and the authors' "We're thinking:" closing paragraph),
+so a second newsletter would need its own split rule, not this one parameterised.
 
 Some feeds publish a whole email as one entry (Kill the Newsletter turns a The Batch issue into a
 single Atom entry holding every story). One entry means one unit, and no separator regex can
