@@ -23,8 +23,9 @@ import feedparser
 import httpx
 import trafilatura
 
+from . import threads
 from .config import Config, Feed
-from .newsletter import split_newsletter
+from .email_split import split_newsletter
 from .store import Store, iso, utcnow
 from .textutil import (
     canonical_url,
@@ -33,6 +34,7 @@ from .textutil import (
     truncate_words,
     unescape_until_stable,
 )
+from .threads import ThreadFetcher
 
 HREF_RE = re.compile(r'href=["\']([^"\']+)["\']')
 TEASER_WORDS = 150
@@ -182,9 +184,10 @@ def parse_published(entry: dict) -> datetime | None:
 
 def entry_body(entry: dict) -> str:
     content = entry.get("content") or []
-    if content and content[0].get("value"):
-        return content[0]["value"]
-    return entry.get("summary") or entry.get("description") or ""
+    body = content[0]["value"] if content and content[0].get("value") else (
+        entry.get("summary") or entry.get("description") or ""
+    )
+    return threads.strip_feed_noise(body)
 
 
 def entry_url(entry: dict) -> str:
@@ -196,12 +199,25 @@ def entry_url(entry: dict) -> str:
     return ""
 
 
+ABSOLUTE_HTTP_RE = re.compile(r"^https?://[^/\s]+", re.IGNORECASE)
+
+
 def outbound_links(body_html: str) -> list[str]:
-    """Canonical URLs of every http(s) link in the raw markup, in document order."""
+    """Canonical URLs of the http(s) links in the raw markup, in document order.
+
+    Only absolute hrefs are kept. A relative one (``/about``) is site navigation or an asset,
+    and its base URL is unknown here, so it would become ``https:///about`` — a host-less URL
+    shared by every article of that site, which is boilerplate dressed up as evidence. Every
+    relative href sampled across this corpus was chrome (category/tag nav, vote/reply links,
+    fonts, sign-in), never an article.
+    """
     links: list[str] = []
     seen: set[str] = set()
     for match in HREF_RE.finditer(unescape_until_stable(body_html)):
-        canon = canonical_url(match.group(1))
+        href = match.group(1).strip()
+        if not ABSOLUTE_HTTP_RE.match(href):
+            continue
+        canon = canonical_url(href)
         if not canon or canon in seen or not canon.startswith("https://"):
             continue
         seen.add(canon)
@@ -232,7 +248,7 @@ def story_url(email_url: str, n: int) -> str:
 
 
 def newsletter_specs(feed_name: str, entries: list, store: Store) -> tuple[list[dict], int]:
-    """Replace email entries with one entry per story (see ``newsletter.py``).
+    """Replace email entries with one entry per story (see ``email_split.py``).
 
     Returns ``(entries, stories_found)``. A promoted story keeps the email's publish date, gains
     ``:story-N`` on its id, and carries the story's own headline and HTML, so the rest of ingest
@@ -520,6 +536,65 @@ def _clip_feed_body(row, max_words: int) -> tuple[str, str] | None:
     if len(row["body_text"].split()) <= max_words:
         return None
     return truncate_words(row["body_text"], max_words), json.dumps(outbound_links(row["body_html"]))
+
+
+def ensure_threads(config: Config, store: Store, articles: list) -> dict:
+    """Append a feed's discussion thread to items whose title asks for it (Hacker News).
+
+    Runs before ``ensure_fulltext``: the thread is appended to the feed body, and the item URL
+    is the thread page itself, so there is no article page for the fulltext stage to replace it
+    with. Every thread item is cached in the store, so a re-run makes no requests.
+    """
+    specs = {f.name: f.comments for f in config.feeds if f.enabled and f.comments is not None}
+    stats = {
+        "feeds": len(specs),
+        "candidates": 0,
+        "fetched": 0,
+        "already": 0,
+        "empty": 0,
+        "requests": 0,
+    }
+    if not specs:
+        return stats
+    fetchers: dict[str, ThreadFetcher] = {}
+    client = httpx.Client(
+        timeout=20.0,
+        headers={"User-Agent": config.ingest.user_agent},
+        follow_redirects=True,
+    )
+    try:
+        fetchers = {
+            name: ThreadFetcher(spec, store, client, config.ingest.per_host_requests_per_second)
+            for name, spec in specs.items()
+        }
+        for row in articles:
+            spec = specs.get(row["source_name"])
+            if spec is None or not threads.wants_thread(row["title"], spec):
+                continue
+            stats["candidates"] += 1
+            item_id = threads.thread_id(row["url_raw"], spec)
+            if item_id is None:
+                stats["empty"] += 1
+                continue
+            if row["thread_id"] == item_id:
+                # Appended on an earlier run; appending again would duplicate the thread.
+                stats["already"] += 1
+                continue
+            fetcher = fetchers[row["source_name"]]
+            thread = fetcher.thread(item_id)
+            if not thread:
+                stats["empty"] += 1
+                continue
+            body = threads.with_thread(row["body_text"], thread)
+            store.set_article_text(
+                row["article_id"], None, body, segment_text(body), row["outbound_links"]
+            )
+            store.set_article_thread(row["article_id"], item_id)
+            stats["fetched"] += 1
+    finally:
+        client.close()
+        stats["requests"] = sum(f.requests for f in fetchers.values())
+    return stats
 
 
 def ensure_fulltext(config: Config, store: Store, articles: list) -> dict:
