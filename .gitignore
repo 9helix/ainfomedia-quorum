@@ -15,3 +15,9 @@ cache/
 data/
 report/
 .env
+
+# A database file written into the repo root by a script run from there
+# (the real store is data/linker.sqlite3, covered by data/ above)
+/linker.sqlite3
+/linker.sqlite3-wal
+/linker.sqlite3-shm
